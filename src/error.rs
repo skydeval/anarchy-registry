@@ -69,13 +69,11 @@ impl AppError {
     /// `None` means the variant is either opaque (`NotFound`) or internal.
     fn user_message(&self) -> Option<&'static str> {
         match self {
-            AppError::InvalidHandleFormat => Some(
-                "Handle must be 4-40 characters, lowercase letters, digits, or hyphens.",
-            ),
-            AppError::HandleUnavailable => Some("This handle is not available."),
-            AppError::UnresolvableBlueskyHandle => {
-                Some("Could not resolve your Bluesky handle.")
+            AppError::InvalidHandleFormat => {
+                Some("Handle must be 4-40 characters, lowercase letters, digits, or hyphens.")
             }
+            AppError::HandleUnavailable => Some("This handle is not available."),
+            AppError::UnresolvableBlueskyHandle => Some("Could not resolve your Bluesky handle."),
             AppError::HandleLimitReached => {
                 Some("Handle limit reached. Contact the operator for assistance.")
             }
@@ -93,14 +91,10 @@ impl fmt::Display for AppError {
         match self {
             AppError::InvalidHandleFormat => f.write_str("invalid handle format"),
             AppError::HandleUnavailable => f.write_str("handle unavailable"),
-            AppError::UnresolvableBlueskyHandle => {
-                f.write_str("unresolvable bluesky handle")
-            }
+            AppError::UnresolvableBlueskyHandle => f.write_str("unresolvable bluesky handle"),
             AppError::HandleLimitReached => f.write_str("handle limit reached"),
             AppError::InvalidSecret => f.write_str("invalid secret"),
-            AppError::SecretDoesNotControlHandle => {
-                f.write_str("secret does not control handle")
-            }
+            AppError::SecretDoesNotControlHandle => f.write_str("secret does not control handle"),
             AppError::NotFound => f.write_str("not found"),
             AppError::Database(e) => write!(f, "database error: {e}"),
             AppError::Internal(msg) => write!(f, "internal error: {msg}"),

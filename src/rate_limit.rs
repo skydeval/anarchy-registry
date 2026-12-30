@@ -122,12 +122,7 @@ impl RateLimiter {
 /// that sees `count == limit` is the last one we allow. The (n+1)th
 /// sees `count > limit` and denies. This makes the counter-visible
 /// value honest for ops who read the table directly.
-async fn check(
-    pool: &SqlitePool,
-    key: &str,
-    expires_at: i64,
-    limit: i64,
-) -> AppResult<bool> {
+async fn check(pool: &SqlitePool, key: &str, expires_at: i64, limit: i64) -> AppResult<bool> {
     let count = db::bucket_incr(pool, key, expires_at).await?;
     Ok(count <= limit)
 }
@@ -218,9 +213,17 @@ mod tests {
         let rl = RateLimiter::new(test_pool().await, vec![]);
         // Normal DID caps at 10/hour.
         for _ in 0..REGISTER_PER_DID_HOUR_NORMAL {
-            assert!(rl.allow_register_did("did:plc:normal", false).await.unwrap());
+            assert!(
+                rl.allow_register_did("did:plc:normal", false)
+                    .await
+                    .unwrap()
+            );
         }
-        assert!(!rl.allow_register_did("did:plc:normal", false).await.unwrap());
+        assert!(
+            !rl.allow_register_did("did:plc:normal", false)
+                .await
+                .unwrap()
+        );
         // VIP DID continues under its own key (different is_vip shouldn't
         // matter for bucket identity — but we're exercising a fresh DID).
         for _ in 0..REGISTER_PER_DID_HOUR_VIP {

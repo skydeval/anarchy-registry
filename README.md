@@ -82,7 +82,7 @@ cargo run
 cargo test
 ```
 
-119 tests (99 unit + 20 integration). Integration tests drive the real Axum router via `tower::ServiceExt::oneshot` and cover registration flow, handle resolution, admin auth, CSRF gating, non-enumeration, and cache headers.
+130 tests (108 unit + 22 integration). Integration tests drive the real Axum router via `tower::ServiceExt::oneshot` and cover registration flow, handle resolution, admin auth, CSRF gating, non-enumeration, and cache headers.
 
 ## Accessibility
 

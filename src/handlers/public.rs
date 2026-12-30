@@ -381,10 +381,7 @@ mod tests {
         );
         assert_eq!(extract_subdomain("anarchy.lgbt", "anarchy.lgbt"), None);
         assert_eq!(extract_subdomain("example.com", "anarchy.lgbt"), None);
-        assert_eq!(
-            extract_subdomain("aliceanarchy.lgbt", "anarchy.lgbt"),
-            None
-        );
+        assert_eq!(extract_subdomain("aliceanarchy.lgbt", "anarchy.lgbt"), None);
     }
 
     #[test]
@@ -418,7 +415,10 @@ mod tests {
 
     #[test]
     fn decoration_view_none_for_did_theme() {
-        let did = theme::ALL.iter().find(|t| t.name == "DID Awareness").unwrap();
+        let did = theme::ALL
+            .iter()
+            .find(|t| t.name == "DID Awareness")
+            .unwrap();
         let v = DecorationView::from_theme(did);
         assert!(!v.is_sigil);
         assert!(!v.is_badge);
@@ -444,7 +444,10 @@ mod tests {
 
     #[test]
     fn manage_template_renders_and_has_js_base_domain() {
-        let t = theme::ALL.iter().find(|t| t.name == "Gay/MLM Pride").unwrap();
+        let t = theme::ALL
+            .iter()
+            .find(|t| t.name == "Gay/MLM Pride")
+            .unwrap();
         let page = ManagePage {
             theme: t,
             base_domain: "anarchy.lgbt",
@@ -460,7 +463,10 @@ mod tests {
 
     #[test]
     fn about_template_renders_with_no_decoration_for_did() {
-        let t = theme::ALL.iter().find(|t| t.name == "DID Awareness").unwrap();
+        let t = theme::ALL
+            .iter()
+            .find(|t| t.name == "DID Awareness")
+            .unwrap();
         let page = AboutPage {
             theme: t,
             base_domain: "anarchy.lgbt",
@@ -478,7 +484,10 @@ mod tests {
     fn body_has_no_fog_class_after_opaque_shell_rework() {
         // Sanity: the old fog-mode toggle is gone. The body tag should
         // carry only the `data-theme` attribute now.
-        let t = theme::ALL.iter().find(|t| t.name == "Nonbinary Pride").unwrap();
+        let t = theme::ALL
+            .iter()
+            .find(|t| t.name == "Nonbinary Pride")
+            .unwrap();
         let page = IndexPage {
             theme: t,
             base_domain: "anarchy.lgbt",
@@ -516,11 +525,7 @@ mod tests {
         assert!(out.starts_with("linear-gradient("));
         // With `135deg` as the current direction, the exclusion logic
         // must pick one of the other three from the four-item pool.
-        assert!(
-            out.contains("to right")
-                || out.contains("to bottom")
-                || out.contains("45deg,")
-        );
+        assert!(out.contains("to right") || out.contains("to bottom") || out.contains("45deg,"));
         // And crucially the reroll must not re-select `135deg`.
         assert!(!out.contains("135deg"));
     }

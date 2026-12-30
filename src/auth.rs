@@ -113,7 +113,10 @@ pub fn issue_session(secret: &[u8], ttl_seconds: i64) -> (Session, String) {
     let mut session_id = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut session_id);
     let expires_at = chrono::Utc::now().timestamp() + ttl_seconds;
-    let session = Session { session_id, expires_at };
+    let session = Session {
+        session_id,
+        expires_at,
+    };
     let cookie = sign_session(secret, &session);
     (session, cookie)
 }
@@ -139,7 +142,10 @@ pub fn parse_session(secret: &[u8], cookie_value: &str) -> Option<Session> {
     }
     let mut session_id = [0u8; 16];
     session_id.copy_from_slice(&id_bytes);
-    Some(Session { session_id, expires_at })
+    Some(Session {
+        session_id,
+        expires_at,
+    })
 }
 
 fn sign_session(secret: &[u8], s: &Session) -> String {

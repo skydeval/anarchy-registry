@@ -9,9 +9,10 @@
 
 use axum::{
     Router,
-    http::StatusCode,
+    http::{HeaderName, HeaderValue, StatusCode},
     routing::{get, post},
 };
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::handlers::{AppState, admin, public};
 
@@ -52,13 +53,30 @@ pub fn build(state: AppState) -> Router {
         .route(&p("/import-config"), post(admin::import_config))
         .route(&p("/export-registry"), get(admin::export_registry))
         .route(&p("/import-registry"), post(admin::import_registry))
-        .route(
-            admin_path.as_ref(),
-            get(admin::console).post(admin::login),
-        );
+        .route(admin_path.as_ref(), get(admin::console).post(admin::login));
 
-    public_routes
+    let router = public_routes
         .merge(admin_routes)
         .fallback(|| async { (StatusCode::NOT_FOUND, "not found") })
-        .with_state(state)
+        .with_state(state);
+    security_headers(router)
+}
+
+/// Browser protections sent with every response: no framing by other
+/// sites, no content-type guessing, no address leaked to other sites.
+fn security_headers(router: Router) -> Router {
+    let set = |name: &'static str, value: &'static str| {
+        SetResponseHeaderLayer::overriding(
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        )
+    };
+    router
+        .layer(set("x-content-type-options", "nosniff"))
+        .layer(set("x-frame-options", "DENY"))
+        .layer(set("referrer-policy", "same-origin"))
+        .layer(set(
+            "content-security-policy",
+            "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+        ))
 }

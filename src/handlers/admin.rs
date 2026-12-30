@@ -40,8 +40,8 @@ use crate::theme::{self, Theme};
 use crate::validate;
 use crate::wordlist;
 
-use super::{AppState, ClientIp, clear_cookie, read_cookie, session_cookie};
 use super::public::{DecorationView, randomize_gradient_direction};
+use super::{AppState, ClientIp, clear_cookie, read_cookie, session_cookie};
 
 pub const SESSION_COOKIE: &str = "anarchy_session";
 const CSRF_HEADER: &str = "x-csrf-token";
@@ -63,8 +63,8 @@ impl FromRequestParts<AppState> for RequireAdmin {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let cookie = read_cookie(&parts.headers, SESSION_COOKIE).ok_or(AppError::NotFound)?;
-        let session = auth::parse_session(&state.admin.session_secret, &cookie)
-            .ok_or(AppError::NotFound)?;
+        let session =
+            auth::parse_session(&state.admin.session_secret, &cookie).ok_or(AppError::NotFound)?;
         Ok(RequireAdmin(session))
     }
 }
@@ -82,8 +82,8 @@ impl FromRequestParts<AppState> for CsrfOk {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let cookie = read_cookie(&parts.headers, SESSION_COOKIE).ok_or(AppError::NotFound)?;
-        let session = auth::parse_session(&state.admin.session_secret, &cookie)
-            .ok_or(AppError::NotFound)?;
+        let session =
+            auth::parse_session(&state.admin.session_secret, &cookie).ok_or(AppError::NotFound)?;
         let header_val = parts
             .headers
             .get(CSRF_HEADER)
@@ -239,10 +239,7 @@ pub async fn logout(_: RequireAdmin) -> Response {
 // GET {ADMIN_PATH}/dids
 // ==================================================================
 
-pub async fn list_dids(
-    _: RequireAdmin,
-    State(state): State<AppState>,
-) -> AppResult<Response> {
+pub async fn list_dids(_: RequireAdmin, State(state): State<AppState>) -> AppResult<Response> {
     let rows = db::list_all_did_handle_pairs(state.service.pool()).await?;
 
     // Group the flat (did, sub, created_at) rows into { did → [handles] }.
@@ -288,8 +285,7 @@ pub async fn delete_handle(
     State(state): State<AppState>,
     Json(req): Json<DeleteHandleRequest>,
 ) -> AppResult<Response> {
-    let outcome =
-        db::delete_handle_and_maybe_did(state.service.pool(), &req.did, &req.sub).await?;
+    let outcome = db::delete_handle_and_maybe_did(state.service.pool(), &req.did, &req.sub).await?;
     let (ok, did_dropped) = match outcome {
         db::DeleteOutcome::NotFound => (false, false),
         db::DeleteOutcome::Deleted { did_dropped } => (true, did_dropped),
@@ -304,8 +300,7 @@ pub async fn delete_handle(
         )
         .await?;
     }
-    let mut resp =
-        Json(json!({ "ok": ok, "did_dropped": did_dropped })).into_response();
+    let mut resp = Json(json!({ "ok": ok, "did_dropped": did_dropped })).into_response();
     apply_admin_headers(resp.headers_mut());
     Ok(resp)
 }
@@ -345,10 +340,7 @@ pub async fn delete_did(
 // GET {ADMIN_PATH}/config
 // ==================================================================
 
-pub async fn get_config(
-    _: RequireAdmin,
-    State(state): State<AppState>,
-) -> AppResult<Response> {
+pub async fn get_config(_: RequireAdmin, State(state): State<AppState>) -> AppResult<Response> {
     let pool = state.service.pool();
     let payload = json!({
         "vip_dids":         db::config_list_all(pool, ConfigList::VipDids).await?,
@@ -370,23 +362,43 @@ pub async fn get_config(
 #[serde(tag = "action")]
 pub enum ConfigMutation {
     #[serde(rename = "addVipDid")]
-    AddVipDid { value: String, #[serde(default)] note: Option<String> },
+    AddVipDid {
+        value: String,
+        #[serde(default)]
+        note: Option<String>,
+    },
     #[serde(rename = "removeVipDid")]
     RemoveVipDid { value: String },
     #[serde(rename = "addBlockDid")]
-    AddBlockDid { value: String, #[serde(default)] note: Option<String> },
+    AddBlockDid {
+        value: String,
+        #[serde(default)]
+        note: Option<String>,
+    },
     #[serde(rename = "removeBlockDid")]
     RemoveBlockDid { value: String },
     #[serde(rename = "addBlockPds")]
-    AddBlockPds { value: String, #[serde(default)] note: Option<String> },
+    AddBlockPds {
+        value: String,
+        #[serde(default)]
+        note: Option<String>,
+    },
     #[serde(rename = "removeBlockPds")]
     RemoveBlockPds { value: String },
     #[serde(rename = "addBlockKeyword")]
-    AddBlockKeyword { value: String, #[serde(default)] note: Option<String> },
+    AddBlockKeyword {
+        value: String,
+        #[serde(default)]
+        note: Option<String>,
+    },
     #[serde(rename = "removeBlockKeyword")]
     RemoveBlockKeyword { value: String },
     #[serde(rename = "addReserved")]
-    AddReserved { value: String, #[serde(default)] note: Option<String> },
+    AddReserved {
+        value: String,
+        #[serde(default)]
+        note: Option<String>,
+    },
     #[serde(rename = "removeReserved")]
     RemoveReserved { value: String },
 }
@@ -471,10 +483,7 @@ pub async fn post_config(
 // GET {ADMIN_PATH}/activity
 // ==================================================================
 
-pub async fn activity(
-    _: RequireAdmin,
-    State(state): State<AppState>,
-) -> AppResult<Response> {
+pub async fn activity(_: RequireAdmin, State(state): State<AppState>) -> AppResult<Response> {
     let rows = db::recent_activity(state.service.pool(), db::ACTIVITY_LOG_CAP).await?;
     let mut resp = Json(json!({ "events": rows })).into_response();
     apply_admin_headers(resp.headers_mut());
@@ -489,10 +498,7 @@ pub async fn activity(
 /// and last 24h, plus the top PDS hosts seen in the log. IP spikes are
 /// not derivable without an IP column in the log; they stay out until
 /// a schema change adds one.
-pub async fn metrics(
-    _: RequireAdmin,
-    State(state): State<AppState>,
-) -> AppResult<Response> {
+pub async fn metrics(_: RequireAdmin, State(state): State<AppState>) -> AppResult<Response> {
     let rows = db::recent_activity(state.service.pool(), db::ACTIVITY_LOG_CAP).await?;
     let now = Utc::now();
     let h1 = (now - ChronoDuration::hours(1)).to_rfc3339();
@@ -567,7 +573,10 @@ pub async fn assign_handle(
     State(state): State<AppState>,
     Json(req): Json<AssignHandleRequest>,
 ) -> AppResult<Response> {
-    let result = state.service.admin_assign_handle(&req.did, &req.sub).await?;
+    let result = state
+        .service
+        .admin_assign_handle(&req.did, &req.sub)
+        .await?;
     let mut resp = Json(json!({
         "ok": true,
         "did": result.did,
@@ -619,10 +628,7 @@ pub async fn preview_keyword(
 // GET {ADMIN_PATH}/export-config
 // ==================================================================
 
-pub async fn export_config(
-    _: RequireAdmin,
-    State(state): State<AppState>,
-) -> AppResult<Response> {
+pub async fn export_config(_: RequireAdmin, State(state): State<AppState>) -> AppResult<Response> {
     let pool = state.service.pool();
     let payload = json!({
         "vip_dids":         db::config_list_all(pool, ConfigList::VipDids).await?,
@@ -650,17 +656,14 @@ pub async fn export_config(
 // POST {ADMIN_PATH}/import-config
 // ==================================================================
 
+/// Every list is required: an import replaces what is stored, so a file
+/// with a list missing is refused rather than treated as "empty it".
 #[derive(Deserialize)]
 pub struct ImportConfigRequest {
-    #[serde(default)]
     pub vip_dids: Vec<ConfigRow>,
-    #[serde(default)]
     pub blocked_dids: Vec<ConfigRow>,
-    #[serde(default)]
     pub blocked_pds: Vec<ConfigRow>,
-    #[serde(default)]
     pub blocked_keywords: Vec<ConfigRow>,
-    #[serde(default)]
     pub reserved_handles: Vec<ConfigRow>,
 }
 
@@ -754,11 +757,10 @@ pub async fn export_registry(
 // POST {ADMIN_PATH}/import-registry
 // ==================================================================
 
+/// Both lists are required, for the same reason as `ImportConfigRequest`.
 #[derive(Deserialize)]
 pub struct ImportRegistryRequest {
-    #[serde(default)]
     pub dids: Vec<DidRow>,
-    #[serde(default)]
     pub handles: Vec<HandleRow>,
 }
 

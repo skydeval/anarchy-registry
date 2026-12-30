@@ -117,7 +117,12 @@ impl<R: HandleResolver> Service<R> {
         rate_limiter: RateLimiter,
         base_domain: String,
     ) -> Self {
-        Self { pool, resolver, rate_limiter, base_domain }
+        Self {
+            pool,
+            resolver,
+            rate_limiter,
+            base_domain,
+        }
     }
 
     /// Read-only access to the backing pool, for admin handlers that
@@ -140,11 +145,7 @@ impl<R: HandleResolver> Service<R> {
     /// §5: "generates new secret if DID is new". Returns the plaintext
     /// secret only on first-claim, so the operator can pass it to the
     /// user out-of-band.
-    pub async fn admin_assign_handle(
-        &self,
-        did: &str,
-        sub: &str,
-    ) -> AppResult<RegisterResult> {
+    pub async fn admin_assign_handle(&self, did: &str, sub: &str) -> AppResult<RegisterResult> {
         let did = validate::normalize_did(did);
         if !validate::is_valid_did(&did) {
             return Err(AppError::InvalidHandleFormat);
@@ -246,31 +247,34 @@ impl<R: HandleResolver> Service<R> {
         //    resolve the PDS we proceed without a blocklist check
         //    rather than blocking legitimate users behind PLC outages.
         let pds_host = self.resolver.resolve_pds_host(&did).await;
-        if let Some(host) = &pds_host {
-            if db::config_contains(&self.pool, ConfigList::BlockedPds, host).await? {
-                db::log_event(
-                    &self.pool,
-                    EventType::RegisterBlockedPds,
-                    Some(&did),
-                    Some(&sub),
-                    Some(host),
-                )
-                .await?;
-                warn!(did = %did, sub = %sub, pds = %host, "register rejected: blocked PDS");
-                return Err(AppError::HandleUnavailable);
-            }
+        if let Some(host) = &pds_host
+            && db::config_contains(&self.pool, ConfigList::BlockedPds, host).await?
+        {
+            db::log_event(
+                &self.pool,
+                EventType::RegisterBlockedPds,
+                Some(&did),
+                Some(&sub),
+                Some(host),
+            )
+            .await?;
+            warn!(did = %did, sub = %sub, pds = %host, "register rejected: blocked PDS");
+            return Err(AppError::HandleUnavailable);
         }
 
         // 6. Post-resolution rate gates, skipped for trusted IPs (§7).
         if !trusted {
-            if !self.rate_limiter.allow_register_did(&did, is_vip(&self.pool, &did).await?).await?
+            if !self
+                .rate_limiter
+                .allow_register_did(&did, is_vip(&self.pool, &did).await?)
+                .await?
             {
                 return Err(AppError::NotFound);
             }
-            if let Some(host) = &pds_host {
-                if !self.rate_limiter.allow_register_pds(host).await? {
-                    return Err(AppError::NotFound);
-                }
+            if let Some(host) = &pds_host
+                && !self.rate_limiter.allow_register_pds(host).await?
+            {
+                return Err(AppError::NotFound);
             }
         }
 
@@ -347,11 +351,7 @@ impl<R: HandleResolver> Service<R> {
     // /manage list
     // --------------------------------------------------------------
 
-    pub async fn list_handles(
-        &self,
-        secret: &str,
-        client_ip: IpAddr,
-    ) -> AppResult<ListResult> {
+    pub async fn list_handles(&self, secret: &str, client_ip: IpAddr) -> AppResult<ListResult> {
         if !self.rate_limiter.is_trusted(client_ip)
             && !self.rate_limiter.allow_global(client_ip).await?
         {
@@ -363,7 +363,10 @@ impl<R: HandleResolver> Service<R> {
             did: did_row.did,
             handles: handles
                 .into_iter()
-                .map(|h| ListedHandle { sub: h.sub, created_at: h.created_at })
+                .map(|h| ListedHandle {
+                    sub: h.sub,
+                    created_at: h.created_at,
+                })
                 .collect(),
         })
     }
@@ -463,10 +466,10 @@ async fn is_vip(pool: &SqlitePool, did: &str) -> AppResult<bool> {
 /// `HandleUnavailable` so the user sees the same message as if they'd
 /// queried a moment later.
 fn race_to_unavailable(err: AppError) -> AppError {
-    if let AppError::Database(e) = &err {
-        if db::is_unique_violation(e) {
-            return AppError::HandleUnavailable;
-        }
+    if let AppError::Database(e) = &err
+        && db::is_unique_violation(e)
+    {
+        return AppError::HandleUnavailable;
     }
     err
 }
@@ -513,7 +516,12 @@ mod tests {
 
     impl HandleResolver for MockResolver {
         async fn resolve_handle(&self, handle: &str) -> Option<String> {
-            self.handles.lock().unwrap().get(handle).cloned().unwrap_or(None)
+            self.handles
+                .lock()
+                .unwrap()
+                .get(handle)
+                .cloned()
+                .unwrap_or(None)
         }
         async fn resolve_pds_host(&self, did: &str) -> Option<String> {
             self.pds.lock().unwrap().get(did).cloned().unwrap_or(None)
@@ -551,7 +559,10 @@ mod tests {
     #[tokio::test]
     async fn register_rejects_invalid_subdomain() {
         let (svc, _) = setup().await;
-        let err = svc.register("alice.bsky.social", "a-", ip()).await.unwrap_err();
+        let err = svc
+            .register("alice.bsky.social", "a-", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::InvalidHandleFormat));
     }
 
@@ -559,14 +570,18 @@ mod tests {
     async fn register_rejects_unresolvable_handle() {
         let (svc, _) = setup().await;
         // resolver has no mapping → returns None.
-        let err = svc.register("nobody.bsky.social", "alice", ip()).await.unwrap_err();
+        let err = svc
+            .register("nobody.bsky.social", "alice", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::UnresolvableBlueskyHandle));
     }
 
     #[tokio::test]
     async fn register_first_claim_returns_secret() {
         let (svc, pool) = setup().await;
-        svc.resolver.set_handle("alice.bsky.social", Some("did:plc:alice"));
+        svc.resolver
+            .set_handle("alice.bsky.social", Some("did:plc:alice"));
         let r = svc
             .register("alice.bsky.social", "alice", ip())
             .await
@@ -581,23 +596,38 @@ mod tests {
     #[tokio::test]
     async fn register_second_handle_no_new_secret() {
         let (svc, _) = setup().await;
-        svc.resolver.set_handle("alice.bsky.social", Some("did:plc:alice"));
-        let _ = svc.register("alice.bsky.social", "alice", ip()).await.unwrap();
-        let r = svc.register("alice.bsky.social", "allie", ip()).await.unwrap();
+        svc.resolver
+            .set_handle("alice.bsky.social", Some("did:plc:alice"));
+        let _ = svc
+            .register("alice.bsky.social", "alice", ip())
+            .await
+            .unwrap();
+        let r = svc
+            .register("alice.bsky.social", "allie", ip())
+            .await
+            .unwrap();
         assert!(r.secret_key.is_none());
     }
 
     #[tokio::test]
     async fn register_blocked_did_returns_unavailable_and_logs() {
         let (svc, pool) = setup().await;
-        svc.resolver.set_handle("bad.bsky.social", Some("did:plc:bad"));
+        svc.resolver
+            .set_handle("bad.bsky.social", Some("did:plc:bad"));
         db::config_add(&pool, ConfigList::BlockedDids, "did:plc:bad", None)
             .await
             .unwrap();
-        let err = svc.register("bad.bsky.social", "alice", ip()).await.unwrap_err();
+        let err = svc
+            .register("bad.bsky.social", "alice", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::HandleUnavailable));
         let events = db::recent_activity(&pool, 10).await.unwrap();
-        assert!(events.iter().any(|e| e.event_type == "register_blocked_did"));
+        assert!(
+            events
+                .iter()
+                .any(|e| e.event_type == "register_blocked_did")
+        );
     }
 
     #[tokio::test]
@@ -608,34 +638,53 @@ mod tests {
         db::config_add(&pool, ConfigList::BlockedPds, "evil.pds", None)
             .await
             .unwrap();
-        let err = svc.register("x.bsky.social", "alice", ip()).await.unwrap_err();
+        let err = svc
+            .register("x.bsky.social", "alice", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::HandleUnavailable));
         let events = db::recent_activity(&pool, 10).await.unwrap();
-        assert!(events.iter().any(|e| e.event_type == "register_blocked_pds"));
+        assert!(
+            events
+                .iter()
+                .any(|e| e.event_type == "register_blocked_pds")
+        );
     }
 
     #[tokio::test]
     async fn register_reserved_handle_is_unavailable() {
         let (svc, pool) = setup().await;
-        svc.resolver.set_handle("alice.bsky.social", Some("did:plc:a"));
+        svc.resolver
+            .set_handle("alice.bsky.social", Some("did:plc:a"));
         db::config_add(&pool, ConfigList::ReservedHandles, "admin", None)
             .await
             .unwrap();
-        let err = svc.register("alice.bsky.social", "admin", ip()).await.unwrap_err();
+        let err = svc
+            .register("alice.bsky.social", "admin", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::HandleUnavailable));
     }
 
     #[tokio::test]
     async fn register_blocked_keyword_is_unavailable_and_logs() {
         let (svc, pool) = setup().await;
-        svc.resolver.set_handle("alice.bsky.social", Some("did:plc:a"));
+        svc.resolver
+            .set_handle("alice.bsky.social", Some("did:plc:a"));
         db::config_add(&pool, ConfigList::BlockedKeywords, "slur", None)
             .await
             .unwrap();
-        let err = svc.register("alice.bsky.social", "myslurname", ip()).await.unwrap_err();
+        let err = svc
+            .register("alice.bsky.social", "myslurname", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::HandleUnavailable));
         let events = db::recent_activity(&pool, 10).await.unwrap();
-        assert!(events.iter().any(|e| e.event_type == "register_blocked_keyword"));
+        assert!(
+            events
+                .iter()
+                .any(|e| e.event_type == "register_blocked_keyword")
+        );
     }
 
     #[tokio::test]
@@ -644,7 +693,10 @@ mod tests {
         svc.resolver.set_handle("a.bsky.social", Some("did:plc:a"));
         svc.resolver.set_handle("b.bsky.social", Some("did:plc:b"));
         svc.register("a.bsky.social", "alice", ip()).await.unwrap();
-        let err = svc.register("b.bsky.social", "alice", ip()).await.unwrap_err();
+        let err = svc
+            .register("b.bsky.social", "alice", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::HandleUnavailable));
     }
 
@@ -655,14 +707,18 @@ mod tests {
         for sub in ["one1", "two2", "three3", "four4", "five5"] {
             svc.register("a.bsky.social", sub, ip()).await.unwrap();
         }
-        let err = svc.register("a.bsky.social", "six6", ip()).await.unwrap_err();
+        let err = svc
+            .register("a.bsky.social", "six6", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::HandleLimitReached));
     }
 
     #[tokio::test]
     async fn register_handle_limit_bypassed_for_vip() {
         let (svc, pool) = setup().await;
-        svc.resolver.set_handle("vip.bsky.social", Some("did:plc:vip"));
+        svc.resolver
+            .set_handle("vip.bsky.social", Some("did:plc:vip"));
         db::config_add(&pool, ConfigList::VipDids, "did:plc:vip", None)
             .await
             .unwrap();
@@ -688,7 +744,10 @@ mod tests {
     #[tokio::test]
     async fn list_handles_wrong_secret_is_invalid() {
         let (svc, _) = setup().await;
-        let err = svc.list_handles("not-a-real-secret", ip()).await.unwrap_err();
+        let err = svc
+            .list_handles("not-a-real-secret", ip())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::InvalidSecret));
     }
 
@@ -700,7 +759,12 @@ mod tests {
         let secret = r.secret_key.unwrap();
         let d = svc.delete_handle(&secret, "alice", ip()).await.unwrap();
         assert_eq!(d.deleted, "alice.anarchy.lgbt");
-        assert!(db::get_handle_by_sub(&pool, "alice").await.unwrap().is_none());
+        assert!(
+            db::get_handle_by_sub(&pool, "alice")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]

@@ -57,10 +57,8 @@ async fn build_state() -> (AppState, SqlitePool) {
     // AtprotoClient is a real client pointed at an unresolvable host so
     // any accidental network call would fail fast; no test here triggers
     // one.
-    let atproto = AtprotoClient::with_endpoints(
-        "http://127.0.0.1:1".into(),
-        "http://127.0.0.1:1".into(),
-    );
+    let atproto =
+        AtprotoClient::with_endpoints("http://127.0.0.1:1".into(), "http://127.0.0.1:1".into());
     let service = Arc::new(Service::new(
         pool.clone(),
         atproto,
@@ -84,7 +82,10 @@ async fn build_state() -> (AppState, SqlitePool) {
 
 async fn body_bytes(resp: axum::response::Response) -> Vec<u8> {
     let body = resp.into_body();
-    axum::body::to_bytes(body, usize::MAX).await.unwrap().to_vec()
+    axum::body::to_bytes(body, usize::MAX)
+        .await
+        .unwrap()
+        .to_vec()
 }
 
 async fn body_string(resp: axum::response::Response) -> String {
@@ -147,7 +148,12 @@ async fn unknown_path_returns_plain_404() {
     let (state, _) = build_state().await;
     let app = routes::build(state);
     let resp = app
-        .oneshot(Request::builder().uri("/does-not-exist").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/does-not-exist")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
@@ -159,7 +165,12 @@ async fn get_themes_returns_catalog() {
     let (state, _) = build_state().await;
     let app = routes::build(state);
     let resp = app
-        .oneshot(Request::builder().uri("/themes").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/themes")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -176,7 +187,12 @@ async fn index_renders_themed_html() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let ct = resp.headers().get(header::CONTENT_TYPE).unwrap().to_str().unwrap();
+    let ct = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .unwrap()
+        .to_str()
+        .unwrap();
     assert!(ct.contains("text/html"));
     let html = body_string(resp).await;
     assert!(html.contains("Seize your anarchy.lgbt"));
@@ -201,7 +217,12 @@ async fn wellknown_resolves_seeded_subdomain() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let cache = resp.headers().get(header::CACHE_CONTROL).unwrap().to_str().unwrap();
+    let cache = resp
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .unwrap()
+        .to_str()
+        .unwrap();
     assert!(cache.contains("max-age=300"));
     assert_eq!(body_string(resp).await, "did:plc:alice");
 }
@@ -275,7 +296,12 @@ async fn manage_list_and_delete_roundtrip() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body: Value = body_json(resp).await;
     assert_eq!(body["deleted"], "mealt.anarchy.lgbt");
-    assert!(db::get_handle_by_sub(&pool, "mealt").await.unwrap().is_none());
+    assert!(
+        db::get_handle_by_sub(&pool, "mealt")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -312,7 +338,12 @@ async fn admin_path_without_session_serves_login_page() {
     let (state, _) = build_state().await;
     let app = routes::build(state);
     let resp = app
-        .oneshot(Request::builder().uri(TEST_ADMIN_PATH).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri(TEST_ADMIN_PATH)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -567,8 +598,18 @@ async fn admin_delete_handle_requires_csrf_and_removes_row() {
     let body: Value = body_json(resp).await;
     assert_eq!(body["ok"], true);
     assert_eq!(body["did_dropped"], false);
-    assert!(db::get_handle_by_sub(&pool, "allie").await.unwrap().is_none());
-    assert!(db::get_handle_by_sub(&pool, "alice").await.unwrap().is_some());
+    assert!(
+        db::get_handle_by_sub(&pool, "allie")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        db::get_handle_by_sub(&pool, "alice")
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -626,7 +667,11 @@ async fn admin_logout_clears_cookie_and_redirects_home() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::FOUND);
     assert_eq!(
-        resp.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+        resp.headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap(),
         "/"
     );
     // Set-Cookie for the session must be present and expiring.
@@ -674,4 +719,67 @@ async fn admin_preview_keyword_surfaces_common_word_false_positives() {
     assert!(matches.iter().any(|m| m == "night"));
     assert!(!matches.iter().any(|m| m == "alice"));
     assert!(body["count"].as_u64().unwrap() >= 1);
+}
+
+#[tokio::test]
+async fn every_response_carries_security_headers() {
+    let (state, _) = build_state().await;
+    let app = routes::build(state);
+    for path in ["/", "/themes", "/nope"] {
+        let req = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let h = resp.headers();
+        assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
+        assert_eq!(h["x-frame-options"], "DENY", "{path}");
+        assert_eq!(h["referrer-policy"], "same-origin", "{path}");
+        let csp = h["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("frame-ancestors 'none'"), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn incomplete_imports_are_refused_and_change_nothing() {
+    let (state, pool) = build_state().await;
+    db::register_new_did_with_handle(&pool, "did:plc:a", "hash-a", "alice")
+        .await
+        .unwrap();
+    db::config_add(&pool, db::ConfigList::ReservedHandles, "admin", None)
+        .await
+        .unwrap();
+    let app = routes::build(state);
+    let (cookie, csrf) = admin_login(app.clone()).await;
+
+    for (path, body) in [
+        ("import-registry", json!({})),
+        ("import-registry", json!({ "dids": [] })),
+        ("import-config", json!({})),
+        ("import-config", json!({ "vip_dids": [] })),
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("{TEST_ADMIN_PATH}/{path}"))
+            .header(header::COOKIE, format!("anarchy_session={cookie}"))
+            .header("x-csrf-token", &csrf)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{path} {body}"
+        );
+    }
+
+    assert!(
+        db::get_handle_by_sub(&pool, "alice")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        db::config_contains(&pool, db::ConfigList::ReservedHandles, "admin")
+            .await
+            .unwrap()
+    );
 }

@@ -73,12 +73,10 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
             .headers
             .get("x-forwarded-for")
             .and_then(|v| v.to_str().ok())
+            && let Some(first) = xff.split(',').next()
+            && let Ok(ip) = first.trim().parse()
         {
-            if let Some(first) = xff.split(',').next() {
-                if let Ok(ip) = first.trim().parse() {
-                    return Ok(ClientIp(ip));
-                }
-            }
+            return Ok(ClientIp(ip));
         }
         if let Some(ConnectInfo(addr)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
             return Ok(ClientIp(addr.ip()));

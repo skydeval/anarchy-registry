@@ -30,11 +30,11 @@ async fn main() -> anyhow::Result<()> {
     // without needing a filled-in environment.
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--hash-password") {
-        let pw = args.get(2).ok_or_else(|| {
-            anyhow::anyhow!("usage: anarchy-registry --hash-password <password>")
-        })?;
-        let hash = auth::hash_admin_password(pw)
-            .map_err(|e| anyhow::anyhow!("hashing failed: {e}"))?;
+        let pw = args
+            .get(2)
+            .ok_or_else(|| anyhow::anyhow!("usage: anarchy-registry --hash-password <password>"))?;
+        let hash =
+            auth::hash_admin_password(pw).map_err(|e| anyhow::anyhow!("hashing failed: {e}"))?;
         println!("{hash}");
         return Ok(());
     }
@@ -101,8 +101,30 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
     Ok(())
+}
+
+/// Resolves on ctrl-c or SIGTERM so a restart lets requests in flight finish.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c().await.ok();
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sig = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+        sig.recv().await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
+    info!("shutting down");
 }
 
 // ------------------------------------------------------------------

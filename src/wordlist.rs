@@ -31,7 +31,10 @@ pub struct PreviewResult {
 pub fn matching(substring: &str, limit: usize) -> PreviewResult {
     let sub = substring.trim();
     if sub.is_empty() {
-        return PreviewResult { matches: Vec::new(), total: 0 };
+        return PreviewResult {
+            matches: Vec::new(),
+            total: 0,
+        };
     }
     let mut total = 0usize;
     let mut matches: Vec<&'static str> = Vec::new();
@@ -64,7 +67,7 @@ mod tests {
     fn finds_the_very_substring_itself() {
         // The word "night" is in the canonical common-word list.
         let r = matching("night", 10);
-        assert!(r.matches.iter().any(|w| *w == "night"));
+        assert!(r.matches.contains(&"night"));
     }
 
     #[test]
@@ -73,11 +76,9 @@ mod tests {
         // reject legitimate English words. Verify the feature catches
         // at least one of the common ones from the embedded list.
         let r = matching("nig", 50);
-        let joined: Vec<&str> = r.matches.iter().copied().collect();
+        let joined: Vec<&str> = r.matches.to_vec();
         assert!(
-            joined.iter().any(|w| *w == "night")
-                || joined.iter().any(|w| *w == "knight")
-                || joined.iter().any(|w| *w == "benign"),
+            joined.contains(&"night") || joined.contains(&"knight") || joined.contains(&"benign"),
             "preview('nig') should surface at least one of night/knight/benign; got {joined:?}"
         );
     }

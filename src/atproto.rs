@@ -161,10 +161,8 @@ fn pick_pds_host(doc: &PlcDoc) -> Option<String> {
         let t = svc.svc_type.to_ascii_lowercase();
         let is_pds =
             t.contains("atproto") && (t.contains("personaldataserver") || t.contains("pds"));
-        if is_pds {
-            if let Some(host) = hostname_of(&svc.endpoint) {
-                return Some(host);
-            }
+        if is_pds && let Some(host) = hostname_of(&svc.endpoint) {
+            return Some(host);
         }
     }
     for svc in &doc.service {
@@ -181,7 +179,10 @@ fn pick_pds_host(doc: &PlcDoc) -> Option<String> {
 fn hostname_of(endpoint: &str) -> Option<String> {
     let after_scheme = endpoint.split_once("://")?.1;
     let authority = after_scheme.split(['/', '?', '#']).next()?;
-    let host = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let host = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(authority);
     let host = host.split(':').next()?;
     if host.is_empty() {
         return None;
@@ -199,7 +200,10 @@ mod tests {
 
     #[test]
     fn normalize_strips_at_and_lowercases() {
-        assert_eq!(normalize_handle_input("@Alice.Bsky.Social"), "alice.bsky.social");
+        assert_eq!(
+            normalize_handle_input("@Alice.Bsky.Social"),
+            "alice.bsky.social"
+        );
         assert_eq!(normalize_handle_input("  alice  "), "alice");
         assert_eq!(normalize_handle_input("did:plc:ABC"), "did:plc:abc");
     }
@@ -242,8 +246,14 @@ mod tests {
 
     #[test]
     fn hostname_of_handles_various_shapes() {
-        assert_eq!(hostname_of("https://pds.bsky.social/").as_deref(), Some("pds.bsky.social"));
-        assert_eq!(hostname_of("https://Pds.Bsky.Social").as_deref(), Some("pds.bsky.social"));
+        assert_eq!(
+            hostname_of("https://pds.bsky.social/").as_deref(),
+            Some("pds.bsky.social")
+        );
+        assert_eq!(
+            hostname_of("https://Pds.Bsky.Social").as_deref(),
+            Some("pds.bsky.social")
+        );
         assert_eq!(hostname_of("https://host:8443/x").as_deref(), Some("host"));
         assert_eq!(hostname_of("https://user@host/").as_deref(), Some("host"));
         assert_eq!(hostname_of("not a url"), None);

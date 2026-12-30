@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
-use sqlx::{Row, SqlitePool};
+use sqlx::{AssertSqlSafe, Row, SqlitePool};
 
 use crate::error::{AppError, AppResult};
 
@@ -132,10 +132,7 @@ pub async fn find_did_by_secret_hash(
     )
 }
 
-pub async fn get_handle_by_sub(
-    pool: &SqlitePool,
-    sub: &str,
-) -> AppResult<Option<HandleRow>> {
+pub async fn get_handle_by_sub(pool: &SqlitePool, sub: &str) -> AppResult<Option<HandleRow>> {
     Ok(
         sqlx::query_as("SELECT sub, did, created_at FROM handles WHERE sub = ?")
             .bind(sub)
@@ -144,10 +141,7 @@ pub async fn get_handle_by_sub(
     )
 }
 
-pub async fn list_handles_for_did(
-    pool: &SqlitePool,
-    did: &str,
-) -> AppResult<Vec<HandleRow>> {
+pub async fn list_handles_for_did(pool: &SqlitePool, did: &str) -> AppResult<Vec<HandleRow>> {
     Ok(sqlx::query_as(
         "SELECT sub, did, created_at FROM handles WHERE did = ? ORDER BY created_at ASC",
     )
@@ -157,10 +151,12 @@ pub async fn list_handles_for_did(
 }
 
 pub async fn count_handles_for_did(pool: &SqlitePool, did: &str) -> AppResult<i64> {
-    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM handles WHERE did = ?")
-        .bind(did)
-        .fetch_one(pool)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT COUNT(*) FROM handles WHERE did = ?")
+            .bind(did)
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 /// Atomically register a brand-new DID + its first handle (§4.5).
@@ -302,28 +298,21 @@ impl ConfigList {
     }
 }
 
-pub async fn config_contains(
-    pool: &SqlitePool,
-    list: ConfigList,
-    value: &str,
-) -> AppResult<bool> {
+pub async fn config_contains(pool: &SqlitePool, list: ConfigList, value: &str) -> AppResult<bool> {
     let sql = format!("SELECT 1 FROM {} WHERE value = ? LIMIT 1", list.table());
-    let row: Option<i64> = sqlx::query_scalar(&sql)
+    let row: Option<i64> = sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(value)
         .fetch_optional(pool)
         .await?;
     Ok(row.is_some())
 }
 
-pub async fn config_list_all(
-    pool: &SqlitePool,
-    list: ConfigList,
-) -> AppResult<Vec<ConfigRow>> {
+pub async fn config_list_all(pool: &SqlitePool, list: ConfigList) -> AppResult<Vec<ConfigRow>> {
     let sql = format!(
         "SELECT value, added_at, note FROM {} ORDER BY added_at DESC",
         list.table()
     );
-    Ok(sqlx::query_as(&sql).fetch_all(pool).await?)
+    Ok(sqlx::query_as(AssertSqlSafe(sql)).fetch_all(pool).await?)
 }
 
 /// Insert or update-in-place. Re-adding refreshes the note and timestamp,
@@ -342,7 +331,7 @@ pub async fn config_add(
         list.table()
     );
     let now = chrono::Utc::now().to_rfc3339();
-    sqlx::query(&sql)
+    sqlx::query(AssertSqlSafe(sql))
         .bind(value)
         .bind(now)
         .bind(note)
@@ -351,22 +340,18 @@ pub async fn config_add(
     Ok(())
 }
 
-pub async fn config_remove(
-    pool: &SqlitePool,
-    list: ConfigList,
-    value: &str,
-) -> AppResult<bool> {
+pub async fn config_remove(pool: &SqlitePool, list: ConfigList, value: &str) -> AppResult<bool> {
     let sql = format!("DELETE FROM {} WHERE value = ?", list.table());
-    let res = sqlx::query(&sql).bind(value).execute(pool).await?;
+    let res = sqlx::query(AssertSqlSafe(sql))
+        .bind(value)
+        .execute(pool)
+        .await?;
     Ok(res.rows_affected() > 0)
 }
 
 /// Does the sub contain any blocked keyword as a substring? One round-trip
 /// via SQLite's LIKE.
-pub async fn handle_has_blocked_keyword(
-    pool: &SqlitePool,
-    sub: &str,
-) -> AppResult<bool> {
+pub async fn handle_has_blocked_keyword(pool: &SqlitePool, sub: &str) -> AppResult<bool> {
     let row: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM config_blocked_keywords
          WHERE ? LIKE '%' || value || '%' LIMIT 1",
@@ -380,16 +365,13 @@ pub async fn handle_has_blocked_keyword(
 /// Preview the blast radius of a keyword before adding it (§5,
 /// admin preview-keyword): handles currently registered that would
 /// be caught.
-pub async fn handles_matching_keyword(
-    pool: &SqlitePool,
-    keyword: &str,
-) -> AppResult<Vec<String>> {
-    Ok(sqlx::query_scalar(
-        "SELECT sub FROM handles WHERE sub LIKE '%' || ? || '%' ORDER BY sub",
+pub async fn handles_matching_keyword(pool: &SqlitePool, keyword: &str) -> AppResult<Vec<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT sub FROM handles WHERE sub LIKE '%' || ? || '%' ORDER BY sub")
+            .bind(keyword)
+            .fetch_all(pool)
+            .await?,
     )
-    .bind(keyword)
-    .fetch_all(pool)
-    .await?)
 }
 
 // ==================================================================
@@ -473,10 +455,7 @@ pub(crate) async fn log_event_with_cap(
     Ok(())
 }
 
-pub async fn recent_activity(
-    pool: &SqlitePool,
-    limit: i64,
-) -> AppResult<Vec<ActivityRow>> {
+pub async fn recent_activity(pool: &SqlitePool, limit: i64) -> AppResult<Vec<ActivityRow>> {
     Ok(sqlx::query_as(
         "SELECT id, ts, event_type, did, sub, pds_host
          FROM activity_log
@@ -496,11 +475,7 @@ pub async fn recent_activity(
 /// `expires_at` is unix epoch seconds; we set it on create but leave it
 /// alone on subsequent hits — the key itself encodes the time window
 /// (e.g. `ip:1.2.3.4:register:hour:2026040620`), so the TTL is stable.
-pub async fn bucket_incr(
-    pool: &SqlitePool,
-    key: &str,
-    expires_at: i64,
-) -> AppResult<i64> {
+pub async fn bucket_incr(pool: &SqlitePool, key: &str, expires_at: i64) -> AppResult<i64> {
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO rate_limit_buckets (key, count, expires_at)
@@ -540,7 +515,7 @@ pub async fn replace_all_config(
     let mut tx = pool.begin().await?;
     for (list, _rows) in entries {
         let sql = format!("DELETE FROM {}", list.table());
-        sqlx::query(&sql).execute(&mut *tx).await?;
+        sqlx::query(AssertSqlSafe(sql)).execute(&mut *tx).await?;
     }
     for (list, rows) in entries {
         let sql = format!(
@@ -548,7 +523,7 @@ pub async fn replace_all_config(
             list.table()
         );
         for row in rows {
-            sqlx::query(&sql)
+            sqlx::query(AssertSqlSafe(sql.clone()))
                 .bind(&row.value)
                 .bind(&row.added_at)
                 .bind(&row.note)
@@ -592,15 +567,19 @@ pub async fn replace_registry(
 
 /// Full registry snapshot for export.
 pub async fn dump_all_dids(pool: &SqlitePool) -> AppResult<Vec<DidRow>> {
-    Ok(sqlx::query_as("SELECT did, secret_hash, created_at FROM dids ORDER BY did")
-        .fetch_all(pool)
-        .await?)
+    Ok(
+        sqlx::query_as("SELECT did, secret_hash, created_at FROM dids ORDER BY did")
+            .fetch_all(pool)
+            .await?,
+    )
 }
 
 pub async fn dump_all_handles(pool: &SqlitePool) -> AppResult<Vec<HandleRow>> {
-    Ok(sqlx::query_as("SELECT sub, did, created_at FROM handles ORDER BY sub")
-        .fetch_all(pool)
-        .await?)
+    Ok(
+        sqlx::query_as("SELECT sub, did, created_at FROM handles ORDER BY sub")
+            .fetch_all(pool)
+            .await?,
+    )
 }
 
 // ==================================================================
@@ -613,10 +592,10 @@ pub async fn dump_all_handles(pool: &SqlitePool) -> AppResult<Vec<HandleRow>> {
 ///   2067 = SQLITE_CONSTRAINT_UNIQUE
 ///   1555 = SQLITE_CONSTRAINT_PRIMARYKEY
 pub fn is_unique_violation(err: &sqlx::Error) -> bool {
-    if let sqlx::Error::Database(db) = err {
-        if let Some(code) = db.code() {
-            return matches!(code.as_ref(), "2067" | "1555");
-        }
+    if let sqlx::Error::Database(db) = err
+        && let Some(code) = db.code()
+    {
+        return matches!(code.as_ref(), "2067" | "1555");
     }
     false
 }
@@ -671,7 +650,10 @@ mod tests {
             .unwrap();
         add_handle(&pool, "did:plc:a", "allie").await.unwrap();
         assert_eq!(
-            list_handles_for_did(&pool, "did:plc:a").await.unwrap().len(),
+            list_handles_for_did(&pool, "did:plc:a")
+                .await
+                .unwrap()
+                .len(),
             2
         );
     }
@@ -763,7 +745,9 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let all = config_list_all(&pool, ConfigList::BlockedDids).await.unwrap();
+        let all = config_list_all(&pool, ConfigList::BlockedDids)
+            .await
+            .unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].note.as_deref(), Some("spam"));
         assert!(
@@ -781,8 +765,12 @@ mod tests {
     #[tokio::test]
     async fn config_add_updates_note_on_reinsert() {
         let pool = test_pool().await;
-        config_add(&pool, ConfigList::VipDids, "did:plc:v", Some("old")).await.unwrap();
-        config_add(&pool, ConfigList::VipDids, "did:plc:v", Some("new")).await.unwrap();
+        config_add(&pool, ConfigList::VipDids, "did:plc:v", Some("old"))
+            .await
+            .unwrap();
+        config_add(&pool, ConfigList::VipDids, "did:plc:v", Some("new"))
+            .await
+            .unwrap();
         let all = config_list_all(&pool, ConfigList::VipDids).await.unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].note.as_deref(), Some("new"));
@@ -794,7 +782,11 @@ mod tests {
         config_add(&pool, ConfigList::BlockedKeywords, "slur", None)
             .await
             .unwrap();
-        assert!(handle_has_blocked_keyword(&pool, "myslurname").await.unwrap());
+        assert!(
+            handle_has_blocked_keyword(&pool, "myslurname")
+                .await
+                .unwrap()
+        );
         assert!(handle_has_blocked_keyword(&pool, "slur").await.unwrap());
         assert!(!handle_has_blocked_keyword(&pool, "clean").await.unwrap());
     }
@@ -816,12 +808,24 @@ mod tests {
     #[tokio::test]
     async fn activity_log_records_and_orders_newest_first() {
         let pool = test_pool().await;
-        log_event(&pool, EventType::Register, Some("did:plc:a"), Some("alice"), None)
-            .await
-            .unwrap();
-        log_event(&pool, EventType::Delete, Some("did:plc:a"), Some("alice"), None)
-            .await
-            .unwrap();
+        log_event(
+            &pool,
+            EventType::Register,
+            Some("did:plc:a"),
+            Some("alice"),
+            None,
+        )
+        .await
+        .unwrap();
+        log_event(
+            &pool,
+            EventType::Delete,
+            Some("did:plc:a"),
+            Some("alice"),
+            None,
+        )
+        .await
+        .unwrap();
         let rows = recent_activity(&pool, 10).await.unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].event_type, "delete");
@@ -904,11 +908,18 @@ mod tests {
             did: "did:plc:new".into(),
             created_at: "2026-04-16T00:00:00Z".into(),
         }];
-        replace_registry(&pool, &new_dids, &new_handles).await.unwrap();
+        replace_registry(&pool, &new_dids, &new_handles)
+            .await
+            .unwrap();
         assert!(get_did(&pool, "did:plc:old").await.unwrap().is_none());
         assert!(get_did(&pool, "did:plc:new").await.unwrap().is_some());
         assert!(get_handle_by_sub(&pool, "alice").await.unwrap().is_none());
-        assert!(get_handle_by_sub(&pool, "newalice").await.unwrap().is_some());
+        assert!(
+            get_handle_by_sub(&pool, "newalice")
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]
@@ -918,9 +929,6 @@ mod tests {
         bucket_incr(&pool, "fresh", 9_999_999_999).await.unwrap();
         let removed = sweep_expired_buckets(&pool, 1000).await.unwrap();
         assert_eq!(removed, 1);
-        assert_eq!(
-            bucket_incr(&pool, "fresh", 9_999_999_999).await.unwrap(),
-            2
-        );
+        assert_eq!(bucket_incr(&pool, "fresh", 9_999_999_999).await.unwrap(), 2);
     }
 }

@@ -142,7 +142,9 @@ pub const ALL: &[Theme] = &[
         name: "Intersex",
         background: "#FFD800",
         bright: false,
-        decoration: Decoration::CornerBadge { random_corner: true },
+        decoration: Decoration::CornerBadge {
+            random_corner: true,
+        },
     },
     Theme {
         name: "BPD Awareness",
@@ -273,16 +275,31 @@ mod tests {
 
     #[test]
     fn custom_sigil_themes_match_design_table() {
-        let check = |name: &str, want_color: &str, want_size: u32, want_weight: u32, want_opacity: f32, want_place: &str| {
+        let check = |name: &str,
+                     want_color: &str,
+                     want_size: u32,
+                     want_weight: u32,
+                     want_opacity: f32,
+                     want_place: &str| {
             let t = ALL.iter().find(|t| t.name == name).expect("missing theme");
             match t.decoration {
-                Decoration::Sigil { color, size_px, weight, opacity, placement, .. } => {
+                Decoration::Sigil {
+                    color,
+                    size_px,
+                    weight,
+                    opacity,
+                    placement,
+                    ..
+                } => {
                     assert_eq!(color, want_color, "{name} color");
                     assert_eq!(size_px, want_size, "{name} size");
                     assert_eq!(weight, want_weight, "{name} weight");
                     assert!((opacity - want_opacity).abs() < 1e-6, "{name} opacity");
                     let got = format!("{placement:?}");
-                    assert!(got.eq_ignore_ascii_case(want_place), "{name} placement got {got}");
+                    assert!(
+                        got.eq_ignore_ascii_case(want_place),
+                        "{name} placement got {got}"
+                    );
                 }
                 _ => panic!("{name} should be Sigil"),
             }
@@ -295,7 +312,10 @@ mod tests {
     #[test]
     fn intersex_is_corner_badge_and_did_is_undecorated() {
         let intersex = ALL.iter().find(|t| t.name == "Intersex").unwrap();
-        assert!(matches!(intersex.decoration, Decoration::CornerBadge { .. }));
+        assert!(matches!(
+            intersex.decoration,
+            Decoration::CornerBadge { .. }
+        ));
         let did = ALL.iter().find(|t| t.name == "DID Awareness").unwrap();
         assert!(matches!(did.decoration, Decoration::None));
     }
