@@ -1,6 +1,6 @@
 [package]
 name = "anarchy-registry"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "A Bluesky handle provider with pride themes"
 repository = "https://github.com/skydeval/anarchy-registry"
