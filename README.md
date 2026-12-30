@@ -6,7 +6,7 @@ A custom Bluesky handle provider for the queer internet. Users claim a subdomain
 
 ## The story
 
-The first version of anarchy.lgbt was built in October 2025 as a Cloudflare Worker — my second project ever, written with ChatGPT, without VS Code, without git, without CLI experience. I was copy-pasting entire files across context windows to keep the project alive. It worked. It ran in production for six months with real users and zero downtime.
+The first version of anarchy.lgbt was built in October 2025 as a Cloudflare Worker — my second project ever, written with ChatGPT ([the original is still here](reference/anarchy-worker.js)), without VS Code, without git, without CLI experience. I was copy-pasting entire files across context windows to keep the project alive. It worked. It ran in production for six months with real users and zero downtime.
 
 This is the Rust port. Not a translation — a rewrite informed by everything I learned in those six months about security, architecture, and building things that last. The Worker stayed running until the Rust service was deployed, tested, and verified. Then I cut DNS over and the Rust version took its place.
 
@@ -18,22 +18,22 @@ Every change from the Worker to the Rust version was deliberate. The design doc 
 
 **Security**
 
-- **Secret hashing**: SHA-256 → argon2id. The Worker hashed user secrets with a single unsalted SHA-256 pass. The Rust version uses argon2id with per-secret random salt and tuned cost parameters. The admin password also uses argon2id. Different algorithms for different threat models — user tokens have 119 bits of entropy (SHA-256 would be fine), but the admin password is human-chosen (argon2id is necessary). Using the right tool for each context is the point.
+- **Secret hashing**: The admin password moved from SHA-256 to argon2id, because a person chose it and it could be guessed. User keys stay on SHA-256: they are random 24-character tokens with about 119 bits of entropy, so a slow hash would add cost without adding safety. Using the right tool for each context is the point.
 - **Hash comparison**: Short-circuit string equality → constant-time comparison. Every hash comparison in the Rust version uses constant-time operations to close timing side-channel attacks.
-- **Non-enumeration**: The Worker returned distinguishable status codes for different failure modes (401 for missing auth, 403 for wrong auth, 429 for rate limits). The Rust version returns identical 404s for all unauthorized, unrecognized, and rate-limited requests. Blocked registrations return the same "not available" message as legitimately taken handles. The admin path returns 404 for wrong passwords. An attacker scanning the service learns nothing about what's behind any endpoint.
+- **Non-enumeration**: The Worker returned distinguishable status codes for different failure modes (401 for missing auth, 403 for wrong auth, 429 for rate limits). The Rust version returns identical 404s for all unauthorized, unrecognized, and rate-limited requests. Blocked registrations return the same "not available" message as legitimately taken handles. A wrong admin password just shows the login page again, with nothing to say how close it was. An attacker scanning the service learns nothing about what's behind any endpoint.
 - **CSRF protection**: All admin POST endpoints require a per-session CSRF token. The Worker had none.
-- **Admin login rate limiting**: 5 attempts per 10 minutes per IP, then silent 404s. The Worker had no login rate limiting.
+- **Admin login rate limiting**: 5 attempts per 10 minutes per IP, after which further attempts silently fail. The Worker had no login rate limiting.
 
 **Architecture**
 
 - **Single file → layered crate**: The Worker was one 3000+ line JavaScript file with functions defined inside other functions, some defined twice with different implementations. The Rust version is organized into layers: routes, handlers, service logic, database queries, validation, auth, rate limiting, themes — each in its own module, each testable in isolation.
 - **Eventual consistency → transactions**: The Worker wrote subdomain and DID records as separate KV puts. If one succeeded and the other failed, the data was inconsistent. The Rust version wraps multi-record writes in SQLite transactions.
-- **Full table scan → indexed lookup**: The Worker scanned every DID record to find a matching secret hash on login. The Rust version uses a SHA-256 prefix index for O(log n) candidate lookup, then argon2id verification on candidates.
+- **Full table scan → indexed lookup**: The Worker scanned every DID record to find a matching secret hash on login. The Rust version looks up the key's hash directly through a unique index.
 - **Duplicated theme rendering → single source**: The Worker had four separate page renderers with slightly different theme application logic. The Rust version has one shared template base.
 
 **Observability**
 
-- `console.log` → structured `tracing` with request IDs, endpoint context, and machine-parseable key-value fields.
+- `console.log` → structured `tracing` events with machine-parseable key-value fields.
 
 ## Features
 
@@ -99,13 +99,11 @@ Key measures:
 - Consistent navigation across all pages
 - No time limits, no auto-updating content, no keyboard traps
 
-Two AAA criteria are intentionally not met: target size on the theme dice/picker (deliberately subtle per design) and focus indicator contrast on certain pride gradient backgrounds. Both are documented with reasoning in the audit notes.
-
-The full compliance matrix is maintained in the project's accessibility documentation.
+Two AAA criteria are intentionally not met: target size on the theme dice/picker (deliberately subtle per design) and focus indicator contrast on certain pride gradient backgrounds.
 
 ## Deployment
 
-The service compiles to a single static binary (~11MB) and deploys via `scp` + `systemctl restart`. No Docker, no container runtime, no package manager on the production box.
+The service compiles to a single binary and deploys via `scp` + `systemctl restart`. No Docker, no container runtime, no package manager on the production box.
 
 ```bash
 cargo build --release
@@ -119,8 +117,7 @@ Caddy reverse-proxies from port 443 to the service on localhost:3000. Cloudflare
 
 The full design document is included as [`DESIGN.md`](DESIGN.md). It covers context, goals/non-goals, data model, security improvements, API surface, theme system, verification criteria, deployment plan, cutover plan, and out-of-scope followups. It was written before any code and adversarially reviewed twice (17 attacks total).
 
-
-## retrospective
+## Retrospective
 
 For the story of building this, see [RETROSPECTIVE.md](RETROSPECTIVE.md).
 

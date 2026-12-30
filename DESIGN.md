@@ -2,6 +2,8 @@
 
 *version 1.0 — skydeval + claude, 2026-04-16*
 
+*this is the design as written before the build. where the finished service differs, the README is current.*
+
 ---
 
 ## 1. context
@@ -707,7 +709,7 @@ plus: static admin login page at the operator's chosen obscure path. cloudflare 
 ### backups
 
 - the host's own nightly backup
-- cron job: copy `registry.db` to `/opt/anarchy-registry/backups/` with date suffix, keep last 7 days
+- cron job: `sqlite3 .backup` of `registry.db` to `/opt/anarchy-registry/backups/` with date suffix, keep last 7 days
 - admin export endpoints available for on-demand config + registry download
 
 ### environment variables

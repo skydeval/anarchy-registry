@@ -4,12 +4,12 @@
 //! blocking `"nig"` will also reject `"knight"`, `"benign"`, etc.,
 //! and the operator deserves to see that up front.
 //!
-//! The list lives in `data/common_words.txt` (one lowercase word per
+//! The list lives in `assets/common_words.txt` (one lowercase word per
 //! line, no duplicates) and is embedded into the binary at compile
 //! time via `include_str!`. Swap in a larger corpus whenever — the
 //! module surface stays the same.
 
-const RAW: &str = include_str!("../data/common_words.txt");
+const RAW: &str = include_str!("../assets/common_words.txt");
 
 /// Result of a substring scan over the embedded word list.
 #[derive(Debug, Clone)]
