@@ -291,6 +291,7 @@ pub async fn delete_handle(
         db::DeleteOutcome::Deleted { did_dropped } => (true, did_dropped),
     };
     if ok {
+        state.service.dns().nudge();
         db::log_event(
             state.service.pool(),
             EventType::Delete,
@@ -322,6 +323,7 @@ pub async fn delete_did(
 ) -> AppResult<Response> {
     let removed = db::delete_did_and_handles(state.service.pool(), &req.did).await?;
     if removed > 0 {
+        state.service.dns().nudge();
         db::log_event(
             state.service.pool(),
             EventType::AdminDeleteAll,
@@ -582,6 +584,7 @@ pub async fn assign_handle(
         "did": result.did,
         "handle": result.handle,
         "secret_key": result.secret_key,
+        "dns": result.dns,
     }))
     .into_response();
     apply_admin_headers(resp.headers_mut());
@@ -771,6 +774,7 @@ pub async fn import_registry(
     Json(req): Json<ImportRegistryRequest>,
 ) -> AppResult<Response> {
     db::replace_registry(state.service.pool(), &req.dids, &req.handles).await?;
+    state.service.dns().nudge();
     let mut resp = Json(json!({
         "ok": true,
         "dids_imported": req.dids.len(),

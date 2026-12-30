@@ -45,6 +45,12 @@ pub enum AppError {
     /// VIP per §7).
     HandleLimitReached,
 
+    /// The name has dots in it, and those are switched off or all given out.
+    DottedUnavailable,
+    /// The name has dots in it and Cloudflare isn't answering, so it can't be
+    /// checked.
+    TryLater,
+
     // ----- /manage (DESIGN.md §5) -----
     /// Secret missing, malformed, or not matching any stored hash. The
     /// wrong-vs-nonexistent distinction is intentionally collapsed (§7).
@@ -69,13 +75,19 @@ impl AppError {
     /// `None` means the variant is either opaque (`NotFound`) or internal.
     fn user_message(&self) -> Option<&'static str> {
         match self {
-            AppError::InvalidHandleFormat => {
-                Some("Handle must be 4-40 characters, lowercase letters, digits, or hyphens.")
-            }
+            AppError::InvalidHandleFormat => Some(
+                "Handle must be 4-40 characters: lowercase letters, digits, hyphens, or dots between parts.",
+            ),
             AppError::HandleUnavailable => Some("This handle is not available."),
             AppError::UnresolvableBlueskyHandle => Some("Could not resolve your Bluesky handle."),
             AppError::HandleLimitReached => {
                 Some("Handle limit reached. Contact the operator for assistance.")
+            }
+            AppError::DottedUnavailable => {
+                Some("Names with dots aren't available right now. Try one without.")
+            }
+            AppError::TryLater => {
+                Some("We can't check that name right now. Try again in a few minutes.")
             }
             AppError::InvalidSecret => Some("Invalid secret key."),
             AppError::SecretDoesNotControlHandle => {
@@ -93,6 +105,8 @@ impl fmt::Display for AppError {
             AppError::HandleUnavailable => f.write_str("handle unavailable"),
             AppError::UnresolvableBlueskyHandle => f.write_str("unresolvable bluesky handle"),
             AppError::HandleLimitReached => f.write_str("handle limit reached"),
+            AppError::DottedUnavailable => f.write_str("dotted handles unavailable"),
+            AppError::TryLater => f.write_str("dns check unavailable"),
             AppError::InvalidSecret => f.write_str("invalid secret"),
             AppError::SecretDoesNotControlHandle => f.write_str("secret does not control handle"),
             AppError::NotFound => f.write_str("not found"),

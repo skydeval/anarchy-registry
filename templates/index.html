@@ -48,14 +48,15 @@
         autocapitalize="none"
         autocorrect="off"
         spellcheck="false"
-        pattern="[a-z0-9-]+"
+        pattern="[a-z0-9.\-]+"
         required
         aria-describedby="finalHandlePreviewHint desiredSubdomainHint"
       >
       <span class="handle-suffix" aria-hidden="true">.{{ base_domain }}</span>
     </div>
     <div id="desiredSubdomainHint" class="hint" style="font-size:0.8rem; margin-top:0.25rem;">
-      Lowercase letters, digits, and hyphens only.
+      Lowercase letters, digits, and hyphens. Dots work too, like
+      <code>one.of.the</code>.
     </div>
     <div id="finalHandlePreviewHint" class="hint" style="margin-top:0.35rem; font-size:0.88rem;">
       Your final handle will look like
@@ -72,6 +73,7 @@
   recover it for you. That's the tradeoff for control.
 </p>
 <div id="claimStatus" class="status" role="status" aria-live="polite" style="margin-top:0.5rem;"></div>
+<div id="dnsStatus" class="status" role="status" aria-live="polite" style="margin-top:0.5rem;"></div>
 {% endblock %}
 
 {% block scripts %}
@@ -89,8 +91,33 @@
     preview.textContent = v + '.' + baseDomain;
   });
 
+  const dnsEl = document.getElementById('dnsStatus');
+
+  // A handle with dots needs a DNS record, which turns up moments later.
+  let dnsWatch = 0;
+  async function watchDns(sub) {
+    const mine = ++dnsWatch;
+    dnsEl.textContent = 'Adding the DNS record for your handle\u2026';
+    for (let i = 0; i < 40; i++) {
+      await new Promise((done) => setTimeout(done, 3000));
+      if (mine !== dnsWatch) return;
+      try {
+        const res = await fetch('/dns-status?subdomain=' + encodeURIComponent(sub));
+        const data = await res.json();
+        if (mine !== dnsWatch) return;
+        if (data.ready) {
+          dnsEl.textContent = 'The DNS record is ready. You can set your handle on Bluesky now.';
+          return;
+        }
+      } catch (_) {}
+    }
+    dnsEl.textContent = 'The DNS record is taking longer than usual. Your handle is saved, so try the Bluesky steps again later.';
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    dnsWatch++;
+    dnsEl.textContent = '';
     statusEl.textContent = '';
     keyEl.classList.add('is-hidden');
     keyEl.innerHTML = '';
@@ -111,8 +138,8 @@
       form.desiredSubdomain.focus();
       return;
     }
-    if (!/^[a-z0-9-]+$/.test(subdomain)) {
-      statusEl.textContent = 'Subdomains can only contain lowercase letters, digits, and hyphens. Try replacing spaces or symbols.';
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(subdomain)) {
+      statusEl.textContent = 'Subdomains can only contain lowercase letters, digits, hyphens, and dots between parts. Try replacing spaces or symbols.';
       form.desiredSubdomain.focus();
       return;
     }
@@ -141,8 +168,14 @@
 
     statusEl.innerHTML =
       '<p>Your handle\u2019s good to go. To use it on Bluesky, open the handle section in your account settings. ' +
-      'Pick <strong>I have my own domain</strong>, jump to the <strong>No DNS Panel</strong> tab, ' +
-      'paste in your new handle, hit <strong>Verify</strong>, then <strong>Update Handle</strong>. Easy.</p>';
+      'Pick <strong>I have my own domain</strong>, ' +
+      (data.dns
+        ? 'stay on the <strong>DNS Panel</strong> tab (we add that record for you), ' +
+          'paste in your new handle, hit <strong>Verify DNS Record</strong>, '
+        : 'jump to the <strong>No DNS Panel</strong> tab, ' +
+          'paste in your new handle, hit <strong>Verify</strong>, ') +
+      'then <strong>Update Handle</strong>. Easy.</p>';
+    if (data.dns) watchDns(subdomain);
 
     if (data.secret_key) {
       keyEl.classList.remove('is-hidden');

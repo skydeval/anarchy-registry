@@ -27,6 +27,7 @@ pub fn build(state: AppState) -> Router {
         .route("/themes", get(public::themes))
         .route("/register", post(public::register))
         .route("/manage", post(public::manage))
+        .route("/dns-status", get(public::dns_status))
         .route(
             "/.well-known/atproto-did",
             get(public::wellknown_atproto_did),

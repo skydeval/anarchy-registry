@@ -141,6 +141,28 @@ pub async fn get_handle_by_sub(pool: &SqlitePool, sub: &str) -> AppResult<Option
     )
 }
 
+/// Is a name this one sits under (`luna` for `real.luna`) someone else's?
+pub async fn under_another(pool: &SqlitePool, sub: &str, did: &str) -> AppResult<bool> {
+    for parent in crate::dns::parents(sub) {
+        if let Some(h) = get_handle_by_sub(pool, parent).await?
+            && h.did != did
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Is the sub reserved, as a whole or in any of its parts?
+pub async fn is_reserved(pool: &SqlitePool, sub: &str) -> AppResult<bool> {
+    for name in std::iter::once(sub).chain(sub.split('.')) {
+        if config_contains(pool, ConfigList::ReservedHandles, name).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub async fn list_handles_for_did(pool: &SqlitePool, did: &str) -> AppResult<Vec<HandleRow>> {
     Ok(sqlx::query_as(
         "SELECT sub, did, created_at FROM handles WHERE did = ? ORDER BY created_at ASC",
@@ -349,12 +371,13 @@ pub async fn config_remove(pool: &SqlitePool, list: ConfigList, value: &str) -> 
     Ok(res.rows_affected() > 0)
 }
 
-/// Does the sub contain any blocked keyword as a substring? One round-trip
-/// via SQLite's LIKE.
+/// Does the sub contain any blocked keyword as a substring, with or without
+/// its dots? One round-trip via SQLite's LIKE.
 pub async fn handle_has_blocked_keyword(pool: &SqlitePool, sub: &str) -> AppResult<bool> {
     let row: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM config_blocked_keywords
-         WHERE ? LIKE '%' || value || '%' LIMIT 1",
+         WHERE ?1 LIKE '%' || value || '%'
+            OR replace(?1, '.', '') LIKE '%' || value || '%' LIMIT 1",
     )
     .bind(sub)
     .fetch_optional(pool)

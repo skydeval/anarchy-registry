@@ -4,7 +4,7 @@
 use askama::Template;
 use axum::{
     Json,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -89,6 +89,27 @@ pub async fn manage(
             Ok(Json(ManageResponse::Delete { ok: true, result }))
         }
     }
+}
+
+// ==================================================================
+// GET /dns-status?subdomain=one.of.the
+// ==================================================================
+
+#[derive(Deserialize)]
+pub struct DnsStatusQuery {
+    #[serde(default)]
+    pub subdomain: String,
+}
+
+/// Is that handle's DNS record in place? The record is public, so this
+/// says nothing DNS doesn't; unknown names are just "not ready".
+pub async fn dns_status(
+    State(state): State<AppState>,
+    Query(q): Query<DnsStatusQuery>,
+) -> AppResult<Response> {
+    let ready = state.service.dns().is_ready(&q.subdomain).await?;
+    let headers = [(header::CACHE_CONTROL, "no-store")];
+    Ok((headers, Json(serde_json::json!({ "ready": ready }))).into_response())
 }
 
 // ==================================================================

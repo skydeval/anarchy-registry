@@ -29,6 +29,7 @@ use tracing::{info, warn};
 use crate::atproto::AtprotoClient;
 use crate::auth;
 use crate::db::{self, ConfigList, DeleteOutcome, EventType};
+use crate::dns::{self, Dns, Refusal};
 use crate::error::{AppError, AppResult};
 use crate::rate_limit::RateLimiter;
 use crate::validate;
@@ -72,6 +73,8 @@ pub struct Service<R: HandleResolver> {
     /// `anarchy.lgbt`. Used to render the full handle string
     /// (`{sub}.{base_domain}`) back in responses.
     base_domain: String,
+    /// Keeps DNS records for handles with dots in them. Off by default.
+    dns: Dns,
 }
 
 // ------------------------------------------------------------------
@@ -86,6 +89,10 @@ pub struct RegisterResult {
     /// when adding a second handle to an existing DID (§5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_key: Option<String>,
+    /// `"pending"` for a handle with dots: its DNS record arrives a little
+    /// after the reply, and `/dns-status` says when.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -122,7 +129,17 @@ impl<R: HandleResolver> Service<R> {
             resolver,
             rate_limiter,
             base_domain,
+            dns: Dns::off(),
         }
+    }
+
+    pub fn with_dns(mut self, dns: Dns) -> Self {
+        self.dns = dns;
+        self
+    }
+
+    pub fn dns(&self) -> &Dns {
+        &self.dns
     }
 
     /// Read-only access to the backing pool, for admin handlers that
@@ -157,6 +174,12 @@ impl<R: HandleResolver> Service<R> {
         if db::get_handle_by_sub(&self.pool, &sub).await?.is_some() {
             return Err(AppError::HandleUnavailable);
         }
+        // The operator may hand out a single-level name that has a record made
+        // by hand: nothing here touches that record.
+        match self.dns.check(&sub, &did).await? {
+            Err(Refusal::InUse) if !dns::is_dotted(&sub) => {}
+            other => other.map_err(refused)?,
+        }
 
         let existing = db::get_did(&self.pool, &did).await?;
         let is_new = existing.is_none();
@@ -173,6 +196,7 @@ impl<R: HandleResolver> Service<R> {
                 .map_err(race_to_unavailable)?;
             None
         };
+        self.dns.nudge();
 
         db::log_event(
             &self.pool,
@@ -188,6 +212,7 @@ impl<R: HandleResolver> Service<R> {
             did,
             handle: self.format_handle(&sub),
             secret_key: secret_plain,
+            dns: dns::is_dotted(&sub).then_some("pending"),
         })
     }
 
@@ -281,7 +306,7 @@ impl<R: HandleResolver> Service<R> {
         // 7. Sub availability: reserved, keyword-blocked, or already
         //    taken all collapse to HandleUnavailable (§4.3). Keyword
         //    blocks are logged so the operator can spot patterns.
-        if db::config_contains(&self.pool, ConfigList::ReservedHandles, &sub).await? {
+        if db::is_reserved(&self.pool, &sub).await? {
             return Err(AppError::HandleUnavailable);
         }
         if db::handle_has_blocked_keyword(&self.pool, &sub).await? {
@@ -298,6 +323,9 @@ impl<R: HandleResolver> Service<R> {
         if db::get_handle_by_sub(&self.pool, &sub).await?.is_some() {
             return Err(AppError::HandleUnavailable);
         }
+        if db::under_another(&self.pool, &sub, &did).await? {
+            return Err(AppError::HandleUnavailable);
+        }
 
         // 8. Handle cap: 5 for normal, unlimited for VIP (§7).
         let existing = db::get_did(&self.pool, &did).await?;
@@ -309,7 +337,11 @@ impl<R: HandleResolver> Service<R> {
             }
         }
 
-        // 9. Write.
+        // Last, so names refused above never cost a question to Cloudflare.
+        self.dns.check(&sub, &did).await?.map_err(refused)?;
+
+        // 9. Write. The key exists only in this reply, so nothing after this
+        //    may wait on DNS.
         let (secret_plain, secret_hash) = if is_new_did {
             let plain = auth::generate_user_secret();
             let hashed = auth::hash_user_secret(&plain);
@@ -328,6 +360,7 @@ impl<R: HandleResolver> Service<R> {
                 .await
                 .map_err(race_to_unavailable)?;
         }
+        self.dns.nudge();
 
         // 10. Log success and return.
         db::log_event(
@@ -344,6 +377,7 @@ impl<R: HandleResolver> Service<R> {
             did,
             handle: self.format_handle(&sub),
             secret_key: secret_plain,
+            dns: dns::is_dotted(&sub).then_some("pending"),
         })
     }
 
@@ -397,6 +431,7 @@ impl<R: HandleResolver> Service<R> {
         match db::delete_handle_and_maybe_did(&self.pool, &did_row.did, &sub).await? {
             DeleteOutcome::NotFound => Err(AppError::SecretDoesNotControlHandle),
             DeleteOutcome::Deleted { did_dropped: _ } => {
+                self.dns.nudge();
                 db::log_event(
                     &self.pool,
                     EventType::Delete,
@@ -459,6 +494,16 @@ impl<R: HandleResolver> Service<R> {
 
 async fn is_vip(pool: &SqlitePool, did: &str) -> AppResult<bool> {
     db::config_contains(pool, ConfigList::VipDids, did).await
+}
+
+/// Names in use outside the registry, or still being let go, get the same
+/// "not available" as a taken one (§4.3).
+fn refused(why: Refusal) -> AppError {
+    match why {
+        Refusal::InUse | Refusal::BeingReleased => AppError::HandleUnavailable,
+        Refusal::NoDotted => AppError::DottedUnavailable,
+        Refusal::Busy => AppError::TryLater,
+    }
 }
 
 /// A duplicate-sub race — another tx committed our chosen sub between
@@ -664,6 +709,58 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, AppError::HandleUnavailable));
+    }
+
+    #[tokio::test]
+    async fn dotted_names_follow_the_rules() {
+        let (svc, pool) = setup().await;
+        // Any address will do: nothing listens there, so DNS can't be checked.
+        let pace = crate::dns::Pace::default();
+        let dns = Dns::new(
+            pool.clone(),
+            "anarchy.lgbt",
+            "t",
+            "http://127.0.0.1:1",
+            pace,
+        );
+        let svc = svc.with_dns(dns.unwrap());
+        svc.resolver.set_handle("a.bsky.social", Some("did:plc:a"));
+        svc.resolver.set_handle("b.bsky.social", Some("did:plc:b"));
+        db::config_add(&pool, ConfigList::ReservedHandles, "admin", None)
+            .await
+            .unwrap();
+        db::config_add(&pool, ConfigList::BlockedKeywords, "slur", None)
+            .await
+            .unwrap();
+        svc.register("a.bsky.social", "luna", ip()).await.unwrap();
+
+        for name in [
+            "my.admin",
+            "admin.moth",
+            "sl.ur",
+            "real.luna",
+            "so.real.luna",
+        ] {
+            let err = svc.register("b.bsky.social", name, ip()).await.unwrap_err();
+            assert!(matches!(err, AppError::HandleUnavailable), "{name}: {err}");
+        }
+        // Past every rule, all that is left is asking Cloudflare.
+        for (who, name) in [("a", "real.luna"), ("b", "luna.moth")] {
+            let who = format!("{who}.bsky.social");
+            let err = svc.register(&who, name, ip()).await.unwrap_err();
+            assert!(matches!(err, AppError::TryLater), "{name}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn dotted_names_are_off_without_a_token() {
+        let (svc, _) = setup().await;
+        svc.resolver.set_handle("a.bsky.social", Some("did:plc:a"));
+        let err = svc
+            .register("a.bsky.social", "one.of.the", ip())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AppError::DottedUnavailable));
     }
 
     #[tokio::test]

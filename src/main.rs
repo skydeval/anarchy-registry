@@ -15,6 +15,7 @@ use tracing_subscriber::EnvFilter;
 
 use anarchy_registry::atproto::AtprotoClient;
 use anarchy_registry::auth;
+use anarchy_registry::dns::{self, Dns};
 use anarchy_registry::handlers::{AdminConfig, AppState};
 use anarchy_registry::rate_limit::RateLimiter;
 use anarchy_registry::service::Service;
@@ -59,12 +60,30 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("db::connect: {e}"))?;
 
     let rate_limiter = RateLimiter::new(pool.clone(), cfg.trusted_ips.clone());
-    let service = Arc::new(Service::new(
-        pool.clone(),
-        AtprotoClient::new(),
-        rate_limiter.clone(),
-        cfg.base_domain.clone(),
-    ));
+    let dns = match &cfg.cloudflare_api_token {
+        Some(token) => Dns::new(
+            pool.clone(),
+            &cfg.base_domain,
+            token,
+            dns::CLOUDFLARE_API,
+            dns::Pace::default(),
+        )?,
+        None => {
+            info!("no CLOUDFLARE_API_TOKEN: handles with dots are switched off");
+            Dns::off()
+        }
+    };
+    tokio::spawn(dns.clone().run_forever());
+
+    let service = Arc::new(
+        Service::new(
+            pool.clone(),
+            AtprotoClient::new(),
+            rate_limiter.clone(),
+            cfg.base_domain.clone(),
+        )
+        .with_dns(dns),
+    );
 
     let state = AppState {
         service,
@@ -139,6 +158,8 @@ struct Config {
     admin_password_hash: String,
     admin_session_secret: Vec<u8>,
     trusted_ips: Vec<IpAddr>,
+    /// Optional: turns on handles with dots in them.
+    cloudflare_api_token: Option<String>,
 }
 
 impl Config {
@@ -178,6 +199,10 @@ impl Config {
             admin_password_hash: env_required("ADMIN_PASSWORD_HASH")?,
             admin_session_secret,
             trusted_ips,
+            cloudflare_api_token: std::env::var("CLOUDFLARE_API_TOKEN")
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty()),
         })
     }
 }

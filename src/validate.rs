@@ -4,6 +4,8 @@
 //! worker, which only enforced length + character class):
 //!
 //! - 4–40 chars
+//! - one or more parts joined by dots, e.g. `one.of.the`; the length applies
+//!   to the whole name and the rules below to each part
 //! - character class `[a-z0-9-]`
 //! - no leading or trailing hyphen
 //! - no consecutive hyphens (this is also what blocks punycode: the IDN
@@ -35,9 +37,13 @@ pub fn is_valid_subdomain(sub: &str) -> bool {
         return false;
     }
 
-    let bytes = sub.as_bytes();
+    sub.split('.').all(is_valid_part)
+}
 
-    if bytes[0] == b'-' || bytes[len - 1] == b'-' {
+fn is_valid_part(part: &str) -> bool {
+    let bytes = part.as_bytes();
+
+    if bytes.is_empty() || bytes[0] == b'-' || bytes[bytes.len() - 1] == b'-' {
         return false;
     }
 
@@ -147,7 +153,19 @@ mod tests {
         assert!(is_valid_subdomain("a-b-c"));
         assert!(!is_valid_subdomain("Alice"));
         assert!(!is_valid_subdomain("alice_foo"));
-        assert!(!is_valid_subdomain("alice.foo"));
+    }
+
+    #[test]
+    fn subdomain_dots() {
+        for ok in ["one.of.the", "alice.foo", "a.bc", "a-b.c-d"] {
+            assert!(is_valid_subdomain(ok), "{ok}");
+        }
+        for bad in [
+            ".alice", "alice.", "a..bc", "....", "ab.-cd", "ab-.cd", "a.b",
+        ] {
+            assert!(!is_valid_subdomain(bad), "{bad}");
+        }
+        assert!(!is_valid_subdomain(&["a"; 21].join(".")));
     }
 
     #[test]

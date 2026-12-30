@@ -39,6 +39,7 @@ Every change from the Worker to the Rust version was deliberate. The design doc 
 
 - **Handle registration**: Claim `yourname.anarchy.lgbt` by providing your Bluesky handle. Receive a secret key on first claim.
 - **Handle management**: List and delete your handles using your secret key. No accounts, no passwords, no email.
+- **Names with dots**: `one.of.the.anarchy.lgbt` works too. Those are verified by a DNS record, which the service adds and removes itself. It never changes a record it didn't make.
 - **Handle resolution**: `yourname.anarchy.lgbt/.well-known/atproto-did` returns your DID for Bluesky verification.
 - **21 pride themes**: Rainbow, Trans, Lesbian, Gay/MLM, Nonbinary, Intersex, BPD Awareness, Dissociation Awareness, Transfeminine, Transmasculine, Genderfluid, Asexual, Aromantic, Aroace, Autism, Plural Pride, DID Awareness, OSDD Awareness, Depersonalization Awareness, Derealization Awareness, Polyamory. Each with canonical flag colors, random gradient directions, and themed sigil decorations.
 - **Dice reroll + theme picker**: Click the dice for a random theme, or use the dropdown to pick a specific one. Each selection randomizes the gradient direction.
@@ -82,7 +83,7 @@ cargo run
 cargo test
 ```
 
-130 tests (108 unit + 22 integration). Integration tests drive the real Axum router via `tower::ServiceExt::oneshot` and cover registration flow, handle resolution, admin auth, CSRF gating, non-enumeration, and cache headers.
+151 tests (111 unit + 40 integration). Integration tests drive the real Axum router via `tower::ServiceExt::oneshot` and cover registration flow, handle resolution, admin auth, CSRF gating, non-enumeration, and cache headers. The DNS tests run against a stand-in for Cloudflare.
 
 ## Accessibility
 
@@ -112,6 +113,10 @@ ssh server sudo systemctl restart anarchy-registry
 ```
 
 Caddy reverse-proxies from port 443 to the service on localhost:3000. Cloudflare handles public TLS termination; Caddy uses a Cloudflare origin certificate for the Cloudflare→origin leg.
+
+### Names with dots (optional)
+
+Cloudflare's free certificate covers one level, so `one.of.the.anarchy.lgbt` can't be verified over https and needs a TXT record. To turn these names on, make a Cloudflare API token with **DNS edit** and **zone read** on this one domain, put `CLOUDFLARE_API_TOKEN=...` in a file only root can read, and add it to the systemd unit as a second `EnvironmentFile=`. Without a token, names with dots are refused and everything else works the same.
 
 ## Design doc
 

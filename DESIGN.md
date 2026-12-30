@@ -276,7 +276,7 @@ success (DID already has a secret, adding another handle):
 ```
 
 failure cases (all return the same shape):
-- handle invalid format → `{"error": "Handle must be 4-40 characters, lowercase letters, digits, or hyphens."}`
+- handle invalid format → `{"error": "Handle must be 4-40 characters: lowercase letters, digits, hyphens, or dots between parts."}`
 - handle not available (taken, reserved, OR blocked keyword — same message) → `{"error": "This handle is not available."}`
 - bsky handle can't be resolved → `{"error": "Could not resolve your Bluesky handle."}`
 - DID is blocked → `{"error": "This handle is not available."}`
@@ -521,6 +521,7 @@ themes that need fog mode: Nonbinary Pride, Intersex, Aromantic, Aroace, Autism 
 ### registration flow
 
 - [ ] user can claim a handle by providing bsky handle + desired subdomain
+- [ ] a handle with dots (`one.of.the`) gets a DNS record, and loses it when the handle goes; hand-made records are never touched
 - [ ] first claim for a DID returns a 24-char secret key
 - [ ] subsequent claims for the same DID do not return a new secret
 - [ ] subdomain validation rejects: under 4 chars, over 40 chars, non-lowercase-alphanumeric-hyphen, leading/trailing hyphens, double hyphens, unicode invisibles, punycode
